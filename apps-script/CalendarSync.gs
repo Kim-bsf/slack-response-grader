@@ -12,7 +12,7 @@
  */
 
 // 1) Calendar ID: Google Calendar > ⋮ next to the shifts calendar > Settings and sharing > "Calendar ID"
-var CALENDAR_ID = 'PASTE_CALENDAR_ID_HERE';
+var CALENDAR_ID = 'i5lb59n850ckfn1p6ta6mbrtj8@group.calendar.google.com';
 
 // 2) Team (only these people get graded). Name must match the event titles.
 //    Slack ID: click their name in Slack > ⋮ > Copy member ID
