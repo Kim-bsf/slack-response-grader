@@ -1,4 +1,4 @@
-// Runs every morning (see vercel.json). Grades yesterday and DMs the report to REPORT_USER_ID.
+// Runs every morning (see vercel.json). Grades yesterday and DMs the report to everyone in REPORT_USER_ID.
 import { checkBearer } from '../lib/security.js';
 import { q, ensureSchema, isoRows } from '../lib/db.js';
 import { localDayRange, yesterdayLocal } from '../lib/time.js';
@@ -57,20 +57,26 @@ export async function GET(request) {
     return new Response('database error', { status: 500 });
   }
 
-  const slack = await fetch('https://slack.com/api/chat.postMessage', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      Authorization: `Bearer ${process.env.SLACK_BOT_TOKEN}`,
-    },
-    body: JSON.stringify({ channel: process.env.REPORT_USER_ID, text, unfurl_links: false }),
-  }).then((r) => r.json());
+  // REPORT_USER_ID can be one ID or several, separated by commas: U0KIM0001,U0MGR0001
+  const recipients = String(process.env.REPORT_USER_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const results = [];
+  for (const channel of recipients) {
+    const r = await fetch('https://slack.com/api/chat.postMessage', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        Authorization: `Bearer ${process.env.SLACK_BOT_TOKEN}`,
+      },
+      body: JSON.stringify({ channel, text, unfurl_links: false }),
+    }).then((x) => x.json());
+    results.push({ to: channel, ok: r.ok, error: r.error || null });
+  }
 
   // Housekeeping: delete old data so we never keep it longer than needed.
   const cutoff = iso(Date.now() - KEEP_DAYS * DAY);
   await tx_cleanup(cutoff);
 
-  return Response.json({ ok: slack.ok, date: dateStr, slackError: slack.error || null });
+  return Response.json({ ok: results.length > 0 && results.every((r) => r.ok), date: dateStr, sent: results });
 }
 
 async function tx_cleanup(cutoff) {
