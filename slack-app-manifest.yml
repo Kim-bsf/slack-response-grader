@@ -1,0 +1,26 @@
+# Paste this at api.slack.com/apps > Create New App > From a manifest.
+# Replace YOUR-APP with your real Vercel address first.
+# Permissions are the bare minimum. There is NO access to DMs, group DMs, files, or user profiles.
+display_information:
+  name: Response Timer
+  description: Times how fast tasks get a reaction or reply. Never stores message text.
+  background_color: "#FF5A3C"
+features:
+  bot_user:
+    display_name: Response Timer
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - channels:history   # hear messages ONLY in public channels it's invited to
+      - reactions:read     # see emoji reactions
+      - chat:write         # send you the daily report
+settings:
+  event_subscriptions:
+    request_url: https://YOUR-APP.vercel.app/api/slack-events
+    bot_events:
+      - message.channels
+      - reaction_added
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

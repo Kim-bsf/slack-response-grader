@@ -1,0 +1,13 @@
+{
+  "name": "slack-response-grader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Grades how fast the team responds in Slack. Stores timestamps and IDs only \u2014 never message text.",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}
