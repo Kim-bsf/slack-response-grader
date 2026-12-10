@@ -4,7 +4,7 @@ import { q, ensureSchema, isoRows } from '../lib/db.js';
 import { localDayRange, yesterdayLocal } from '../lib/time.js';
 import { scoreDay, formatReport } from '../lib/report.js';
 import { scoreClock } from '../lib/clock.js';
-import { buildWaits, scoreTexts, formatTexts } from '../lib/texts.js';
+import { buildWaits, scoreTexts, formatTexts, outboundStats } from '../lib/texts.js';
 
 const KEEP_DAYS = Number(process.env.KEEP_DAYS || 90);
 const DAY = 86400000;
@@ -46,13 +46,13 @@ export async function buildReport(dateStr) {
   if (process.env.SENDBLUE_HASH_KEY) {
     // Texts from the day before too, so a wait that started earlier isn't counted twice.
     const textEvents = isoRows(await q(
-      `select conv, direction, at from text_events
-       where conv in (select distinct conv from text_events where direction = 'in' and at >= $1 and at < $2)
-       and at >= $3`,
+      `select conv, direction, at, human from text_events
+       where (conv in (select distinct conv from text_events where direction = 'in' and at >= $1 and at < $2) and at >= $3)
+          or (direction = 'out' and at >= $1 and at < $2)`,
       [iso(start), iso(end), iso(start - DAY)],
     ), ['at']);
     const waits = buildWaits(textEvents, start, end);
-    const block = formatTexts(scoreTexts({ waits, team, shifts }));
+    const block = formatTexts(scoreTexts({ waits, team, shifts }), outboundStats(textEvents, start, end));
     // Put the texts section just above the footer line.
     const lines = text.split('\n');
     lines.splice(lines.length - 1, 0, ...block, '');
