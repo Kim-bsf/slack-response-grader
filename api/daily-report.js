@@ -4,6 +4,7 @@ import { q, ensureSchema, isoRows } from '../lib/db.js';
 import { localDayRange, yesterdayLocal } from '../lib/time.js';
 import { scoreDay, formatReport } from '../lib/report.js';
 import { scoreClock } from '../lib/clock.js';
+import { buildWaits, scoreTexts, formatTexts } from '../lib/texts.js';
 
 const KEEP_DAYS = Number(process.env.KEEP_DAYS || 90);
 const DAY = 86400000;
@@ -40,7 +41,24 @@ export async function buildReport(dateStr) {
   ), ['at']);
 
   const clockRows = scoreClock({ team, shifts, clocks, dayStart: start, dayEnd: end });
-  return formatReport(dateStr, scoreDay({ messages, responses, team, shifts }), clockRows);
+  let text = formatReport(dateStr, scoreDay({ messages, responses, team, shifts }), clockRows);
+
+  if (process.env.SENDBLUE_HASH_KEY) {
+    // Texts from the day before too, so a wait that started earlier isn't counted twice.
+    const textEvents = isoRows(await q(
+      `select conv, direction, at from text_events
+       where conv in (select distinct conv from text_events where direction = 'in' and at >= $1 and at < $2)
+       and at >= $3`,
+      [iso(start), iso(end), iso(start - DAY)],
+    ), ['at']);
+    const waits = buildWaits(textEvents, start, end);
+    const block = formatTexts(scoreTexts({ waits, team, shifts }));
+    // Put the texts section just above the footer line.
+    const lines = text.split('\n');
+    lines.splice(lines.length - 1, 0, ...block, '');
+    text = lines.join('\n');
+  }
+  return text;
 }
 
 export async function GET(request) {
@@ -84,4 +102,5 @@ async function tx_cleanup(cutoff) {
   await q('delete from tracked_messages where posted_at < $1', [cutoff]);
   await q('delete from team_shifts where ends_at < $1', [cutoff]);
   await q('delete from clock_events where at < $1', [cutoff]);
+  await q('delete from text_events where at < $1', [cutoff]);
 }
