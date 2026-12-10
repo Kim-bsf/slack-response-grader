@@ -39,8 +39,10 @@ export async function POST(request) {
     try {
       await ensureSchema();
       await q(
-        `insert into text_events (id, conv, direction, at) values ($1, $2, $3, $4) on conflict do nothing`,
-        [ev.id, ev.conv, ev.direction, ev.at],
+        // Sendblue sends several status updates per outbound text; if ANY of them shows a seat, it's human.
+        `insert into text_events (id, conv, direction, at, human) values ($1, $2, $3, $4, $5)
+         on conflict (id) do update set human = coalesce(text_events.human, false) or coalesce(excluded.human, false)`,
+        [ev.id, ev.conv, ev.direction, ev.at, ev.human],
       );
     } catch (err) {
       console.error('text save failed:', err?.message);
