@@ -11,31 +11,35 @@ function safeEqual(a, b) {
 
 // Sendblue puts your webhook secret in a request header. We also accept ?key=... in the URL.
 // Returns null if OK, or a short reason (never includes the secret) if not.
-function checkAuth(request) {
+function checkAuth(request, rawBody) {
   const secret = String(process.env.SENDBLUE_WEBHOOK_SECRET || '').trim();
   if (!secret) return 'SENDBLUE_WEBHOOK_SECRET is missing in Vercel (or no redeploy after adding it)';
   if (secret.length < 20) return `SENDBLUE_WEBHOOK_SECRET is too short (${secret.length} chars, need 20+)`;
   const key = (new URL(request.url).searchParams.get('key') || '').trim();
   if (key && safeEqual(key, secret)) return null;
-  for (const [, value] of request.headers) {
-    const v = String(value).trim();
-    if (safeEqual(v, secret) || safeEqual(v, `Bearer ${secret}`)) return null;
+  const sbSecret = (request.headers.get('sb-signing-secret') || '').trim();
+  if (sbSecret && safeEqual(sbSecret, secret)) return null;
+  // Sendblue signature: HMAC-SHA256 of the body using the secret (hex or base64, maybe "sha256=" in front).
+  const sig = (request.headers.get('x-sendblue-signature') || '').trim().replace(/^sha256=/i, '');
+  if (sig) {
+    const mac = crypto.createHmac('sha256', secret).update(rawBody);
+    const digest = mac.digest();
+    if (safeEqual(sig, digest.toString('hex')) || safeEqual(sig, digest.toString('base64'))) return null;
   }
-  const headerNames = [...request.headers.keys()].filter((h) => /sb|sendblue|secret|sign|auth|token/i.test(h));
-  return key
-    ? `?key= is in the URL but does not match (URL key ${key.length} chars, Vercel secret ${secret.length} chars)`
-    : `no ?key= in the URL; secret-like headers seen: ${headerNames.join(', ') || 'none'}`;
+  if (key) return `?key= in the URL does not match (URL key ${key.length} chars, Vercel secret ${secret.length} chars)`;
+  return `Sendblue's secret does not match Vercel's (Sendblue sent a ${sbSecret.length}-char secret, Vercel has ${secret.length} chars)`;
 }
 
 export async function POST(request) {
-  const problem = checkAuth(request);
+  const raw = await request.text();
+  const problem = checkAuth(request, raw);
   if (problem) {
     console.warn('sendblue rejected:', problem);
     return new Response('unauthorized', { status: 401 });
   }
 
   let payload;
-  try { payload = await request.json(); } catch { return new Response('bad request', { status: 400 }); }
+  try { payload = JSON.parse(raw); } catch { return new Response('bad request', { status: 400 }); }
 
   let ev = null;
   try {
