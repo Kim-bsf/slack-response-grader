@@ -10,19 +10,29 @@ function safeEqual(a, b) {
 }
 
 // Sendblue puts your webhook secret in a request header. We also accept ?key=... in the URL.
-function authorized(request) {
-  const secret = process.env.SENDBLUE_WEBHOOK_SECRET;
-  if (!secret || secret.length < 20) return false;
-  const key = new URL(request.url).searchParams.get('key');
-  if (key && safeEqual(key, secret)) return true;
+// Returns null if OK, or a short reason (never includes the secret) if not.
+function checkAuth(request) {
+  const secret = String(process.env.SENDBLUE_WEBHOOK_SECRET || '').trim();
+  if (!secret) return 'SENDBLUE_WEBHOOK_SECRET is missing in Vercel (or no redeploy after adding it)';
+  if (secret.length < 20) return `SENDBLUE_WEBHOOK_SECRET is too short (${secret.length} chars, need 20+)`;
+  const key = (new URL(request.url).searchParams.get('key') || '').trim();
+  if (key && safeEqual(key, secret)) return null;
   for (const [, value] of request.headers) {
-    if (safeEqual(value, secret) || safeEqual(value, `Bearer ${secret}`)) return true;
+    const v = String(value).trim();
+    if (safeEqual(v, secret) || safeEqual(v, `Bearer ${secret}`)) return null;
   }
-  return false;
+  const headerNames = [...request.headers.keys()].filter((h) => /sb|sendblue|secret|sign|auth|token/i.test(h));
+  return key
+    ? `?key= is in the URL but does not match (URL key ${key.length} chars, Vercel secret ${secret.length} chars)`
+    : `no ?key= in the URL; secret-like headers seen: ${headerNames.join(', ') || 'none'}`;
 }
 
 export async function POST(request) {
-  if (!authorized(request)) return new Response('unauthorized', { status: 401 });
+  const problem = checkAuth(request);
+  if (problem) {
+    console.warn('sendblue rejected:', problem);
+    return new Response('unauthorized', { status: 401 });
+  }
 
   let payload;
   try { payload = await request.json(); } catch { return new Response('bad request', { status: 400 }); }
