@@ -30,6 +30,18 @@ function checkAuth(request, rawBody) {
   return `Sendblue's secret does not match Vercel's (Sendblue sent a ${sbSecret.length}-char secret, Vercel has ${secret.length} chars)`;
 }
 
+const PRIVATE_KEYS = /content|number|email|participants|media|display_name|app_card|reply_to|thread|text|body|name|contact|phone/i;
+function safeShape(p) {
+  const out = { is_outbound: p.is_outbound, fields: Object.keys(p).sort() };
+  for (const [k, v] of Object.entries(p)) {
+    if (PRIVATE_KEYS.test(k) || k === 'message_handle') continue;
+    if (v === null || typeof v === 'boolean' || typeof v === 'number') out[k] = v;
+    else if (typeof v === 'string' && v.length <= 40 && !/@|\+?\d{7,}/.test(v)) out[k] = v;
+    else if (typeof v === 'object') out[k] = `{${Object.keys(v).join(',')}}`;
+  }
+  return out;
+}
+
 export async function POST(request) {
   const raw = await request.text();
   const problem = checkAuth(request, raw);
@@ -40,6 +52,12 @@ export async function POST(request) {
 
   let payload;
   try { payload = JSON.parse(raw); } catch { return new Response('bad request', { status: 400 }); }
+
+  // TEMPORARY CHECK (turn on with SENDBLUE_DEBUG=1): logs the field NAMES of each Sendblue message,
+  // plus short values of harmless fields only. Never logs words, phone numbers, or emails.
+  if (process.env.SENDBLUE_DEBUG === '1') {
+    try { console.warn('sendblue fields:', JSON.stringify(safeShape(payload))); } catch {}
+  }
 
   let ev = null;
   try {
