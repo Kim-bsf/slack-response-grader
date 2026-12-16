@@ -17,7 +17,7 @@ oauth_config:
       - chat:write         # send you the daily report
 settings:
   event_subscriptions:
-    request_url: https://slack-response-grader.vercel.app/
+    request_url: https://YOUR-APP.vercel.app/api/slack-events
     bot_events:
       - message.channels
       - reaction_added
